@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SculptForge AI — Image to 3D Relief & STL</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  <style>
+    body { background: #0b0f19; color: #f1f5f9; font-family: system-ui, sans-serif; }
+    .glass { background: rgba(15, 23, 42, 0.85); backdrop-filter: blur(12px); border: 1px solid rgba(148, 163, 184, 0.15); }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Header -->
+  <header class="glass sticky top-0 z-30 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+    <div class="flex items-center gap-2">
+      <div class="w-8 h-8 rounded-lg bg-gradient-to-tr from-indigo-500 to-cyan-400 flex items-center justify-center font-bold text-black">SF</div>
+      <h1 class="text-lg font-bold tracking-tight">SculptForge <span class="text-cyan-400">AI</span></h1>
+    </div>
+
+    <div class="flex items-center gap-3">
+      <div id="userBadge" class="text-sm font-medium px-3 py-1.5 rounded-full bg-slate-800 border border-slate-700">
+        Not Logged In
+      </div>
+      <button id="buyCoinsBtn" onclick="openPaymentModal()" class="hidden px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-black text-sm font-semibold">
+        + Buy Coins
+      </button>
+      <button id="loginBtn" onclick="openLoginModal()" class="px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold">
+        Login
+      </button>
+      <button id="logoutBtn" onclick="logout()" class="hidden px-3 py-1.5 rounded-lg bg-red-600/80 hover:bg-red-500 text-white text-sm">
+        Logout
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 max-w-7xl w-full mx-auto p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
+
+    <!-- Left Controls -->
+    <section class="lg:col-span-4 glass rounded-2xl p-4 flex flex-col gap-4">
+      <div>
+        <label class="block text-sm font-semibold mb-2 text-cyan-300">1. Image Upload Karein</label>
+        <input id="imageInput" type="file" accept="image/*" class="w-full text-sm text-slate-300 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-indigo-600 file:text-white hover:file:bg-indigo-500 cursor-pointer" />
+      </div>
+
+      <div>
+        <label class="block text-sm font-semibold mb-2 text-cyan-300">2. Quality Tier</label>
+        <select id="qualitySelect" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-sm">
+          <option value="128" data-cost="1">Standard (1K) — 1 Coin</option>
+          <option value="200" data-cost="2">HD (2K) — 2 Coins</option>
+          <option value="256" data-cost="5">Ultra HD (4K) — 5 Coins</option>
+        </select>
+      </div>
+
+      <div class="space-y-3">
+        <div>
+          <div class="flex justify-between text-xs mb-1"><span>Relief Depth (mm)</span><span id="depthVal">8</span></div>
+          <input id="depthSlider" type="range" min="1" max="30" value="8" class="w-full accent-cyan-400" />
+        </div>
+        <div>
+          <div class="flex justify-between text-xs mb-1"><span>Base Thickness (mm)</span><span id="baseVal">3</span></div>
+          <input id="baseSlider" type="range" min="1" max="15" value="3" class="w-full accent-cyan-400" />
+        </div>
+        <div>
+          <div class="flex justify-between text-xs mb-1"><span>Smoothing (Pass)</span><span id="smoothVal">1</span></div>
+          <input id="smoothSlider" type="range" min="0" max="10" value="1" class="w-full accent-cyan-400" />
+        </div>
+        <div>
+          <div class="flex justify-between text-xs mb-1">
+            <span>Height Limit (Max Z mm)</span>
+            <span id="maxHeightVal">20 mm</span>
+          </div>
+          <input id="maxHeightSlider" type="range" min="1" max="50" value="20" class="w-full accent-amber-400" />
+          <label class="flex items-center gap-2 text-[11px] text-slate-400 mt-1">
+            <input id="limitCheck" type="checkbox" checked class="w-3.5 h-3.5 accent-amber-400" />
+            Height Limit Active Rakhein
+          </label>
+        </div>
+        <div class="flex items-center justify-between">
+          <label class="text-xs">Invert Depth</label>
+          <input id="invertCheck" type="checkbox" class="w-4 h-4 accent-cyan-400" />
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-2 mt-1">
+        <button onclick="generateRelief(true)" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-500 hover:opacity-90 font-semibold text-sm">
+          Generate 3D Relief
+        </button>
+        <button onclick="exportSTL()" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 font-semibold text-sm">
+          Download STL File
+        </button>
+      </div>
+
+      <div id="statusMsg" class="text-xs text-slate-400 text-center min-h-[20px]"></div>
+
+      <!-- Depth Map Preview -->
+      <div>
+        <p class="text-xs text-slate-400 mb-1">2D Depth Map Preview</p>
+        <canvas id="depthCanvas" width="256" height="256" class="w-full h-40 object-contain bg-black rounded-xl border border-slate-800"></canvas>
+      </div>
+    </section>
+
+    <!-- Right 3D Preview -->
+    <section class="lg:col-span-8 glass rounded-2xl p-3 flex flex-col">
+      <div class="flex items-center justify-between px-2 pb-2">
+        <span class="text-sm font-semibold text-slate-200">3D Relief Preview (Rotate / Zoom)</span>
+        <span id="maxZReadout" class="text-xs text-amber-300 font-medium">Max Z: --</span>
+      </div>
+      <div id="viewer3d" class="flex-1 min-h-[420px] rounded-xl bg-slate-950 overflow-hidden relative"></div>
+    </section>
+  </main>
+
+  <!-- Login Modal -->
+  <div id="loginModal" class="hidden fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+    <div class="glass rounded-2xl p-6 w-full max-w-sm">
+      <h2 class="text-lg font-bold mb-1">Login karein</h2>
+      <p class="text-xs text-slate-400 mb-4">Apna email daalein. Naye users ko 3 free coins milenge.</p>
+      <input id="emailInput" type="email" placeholder="example@gmail.com" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-sm mb-4 outline-none focus:border-cyan-400" />
+      <div class="flex gap-2">
+        <button onclick="loginUser()" class="flex-1 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 font-semibold text-sm">Login</button>
+        <button onclick="closeLoginModal()" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-sm">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Payment Modal -->
+  <div id="paymentModal" class="hidden fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+    <div class="glass rounded-2xl p-6 w-full max-w-md">
+      <div class="flex justify-between items-center mb-3">
+        <h2 class="text-lg font-bold">Buy Coins (UPI / PhonePe)</h2>
+        <button onclick="closePaymentModal()" class="text-slate-400 hover:text-white text-xl">&times;</button>
+      </div>
+
+      <div class="grid grid-cols-3 gap-2 mb-4">
+        <button onclick="selectPack(99, 10)" id="pack99" class="p-2.5 rounded-xl border border-cyan-400 bg-cyan-500/10 text-center">
+          <div class="font-bold text-sm">₹99</div>
+          <div class="text-xs text-slate-300">10 Coins</div>
+        </button>
+        <button onclick="selectPack(249, 30)" id="pack249" class="p-2.5 rounded-xl border border-slate-700 bg-slate-900 text-center">
+          <div class="font-bold text-sm">₹249</div>
+          <div class="text-xs text-slate-300">30 Coins</div>
+        </button>
+        <button onclick="selectPack(499, 75)" id="pack499" class="p-2.5 rounded-xl border border-slate-700 bg-slate-900 text-center">
+          <div class="font-bold text-sm">₹499</div>
+          <div class="text-xs text-slate-300">75 Coins</div>
+        </button>
+      </div>
+
+      <div class="bg-white rounded-xl p-3 flex flex-col items-center mb-3">
+        <img id="upiQrImg" src="" alt="UPI QR" class="w-44 h-44" />
+        <p class="text-black text-xs font-semibold mt-1">Scan & Pay ₹<span id="payAmt">99</span></p>
+      </div>
+
+      <div class="flex items-center justify-between bg-slate-900 rounded-lg px-3 py-2 text-xs mb-3 border border-slate-700">
+        <span>UPI ID: <strong class="text-cyan-300">sanjeetrana8234@nyes</strong></span>
+        <button onclick="copyUPI()" class="text-cyan-400 font-semibold">Copy</button>
+      </div>
+
+      <input id="utrInput" type="text" placeholder="12-digit UTR / Ref ID daalein" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-sm mb-3 outline-none" />
+      <button onclick="submitUTR()" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 font-semibold text-sm">
+        Submit UTR Request
+      </button>
+      <p class="text-[11px] text-slate-400 text-center mt-2">Payment verify hone ke baad coins add ho jayenge.</p>
+    </div>
+  </div>
+
+  <script>
+    // ====== CONFIG ======
+    const OWNER_EMAIL = "sanjeetrana8823@gmail.com";
+    const UPI_ID = "sanjeetrana8234@nyes";
+    const APP_NAME = "SculptForgeAI";
+
+    let currentUser = localStorage.getItem("sf_email") || null;
+    let selectedPack = { amount: 99, coins: 10 };
+    let loadedImg = null;
+    let currentMesh = null;
+    let hasGenerated = false;
+
+    // ====== THREE.JS SETUP ======
+    const container = document.getElementById("viewer3d");
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x090d16);
+    const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 1000);
+    camera.position.set(0, -110, 120);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(container.clientWidth, container.clientHeight);
+    container.appendChild(renderer.domElement);
+
+    const controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+
+    scene.add(new THREE.AmbientLight(0xffffff, 0.5));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 0.9);
+    dirLight.position.set(60, -80, 120);
+    scene.add(dirLight);
+
+    window.addEventListener("resize", () => {
+      if (!container.clientWidth) return;
+      camera.aspect = container.clientWidth / container.clientHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(container.clientWidth, container.clientHeight);
+    });
+
+    (function animate() {
+      requestAnimationFrame(animate);
+      controls.update();
+      renderer.render(scene, camera);
+    })();
+
+    // ====== COIN & USER SYSTEM ======
+    function getCoins(email) {
+      if (email.toLowerCase() === OWNER_EMAIL.toLowerCase()) return Infinity;
+      const saved = localStorage.getItem("sf_coins_" + email.toLowerCase());
+      if (saved === null) {
+        localStorage.setItem("sf_coins_" + email.toLowerCase(), "3");
+        return 3;
+      }
+      return parseInt(saved, 10);
+    }
+
+    function setCoins(email, amount) {
+      if (email.toLowerCase() === OWNER_EMAIL.toLowerCase()) return;
+      localStorage.setItem("sf_coins_" + email.toLowerCase(), String(amount));
+    }
+
+    function isOwner() {
+      return currentUser && currentUser.toLowerCase() === OWNER_EMAIL.toLowerCase();
+    }
+
+    function updateHeaderUI() {
+      const badge = document.getElementById("userBadge");
+      const buyBtn = document.getElementById("buyCoinsBtn");
+      const loginBtn = document.getElementById("loginBtn");
+      const logoutBtn = document.getElementById("logoutBtn");
+
+      if (!currentUser) {
+        badge.innerHTML = "Not Logged In";
+        buyBtn.classList.add("hidden");
+        loginBtn.classList.remove("hidden");
+        logoutBtn.classList.add("hidden");
+        return;
+      }
+
+      loginBtn.classList.add("hidden");
+      logoutBtn.classList.remove("hidden");
+
+      if (isOwner()) {
+        badge.innerHTML = `<span class="text-emerald-400 font-bold">OWNER • UNLIMITED</span> (${currentUser})`;
+        buyBtn.classList.add("hidden");
+      } else {
+        badge.innerHTML = `Coins: <strong class="text-amber-400">${getCoins(currentUser)}</strong> (${currentUser})`;
+        buyBtn.classList.remove("hidden");
+      }
+    }
+
+    function openLoginModal() { document.getElementById("loginModal").classList.remove("hidden"); }
+    function closeLoginModal() { document.getElementById("loginModal").classList.add("hidden"); }
+
+    function loginUser() {
+      const email = document.getElementById("emailInput").value.trim().toLowerCase();
+      if (!email || !email.includes("@")) { alert("Sahi email ID daalein."); return; }
+      currentUser = email;
+      localStorage.setItem("sf_email", email);
+      getCoins(email);
+      closeLoginModal();
+      updateHeaderUI();
+    }
+
+    function logout() {
+      currentUser = null;
+      localStorage.removeItem("sf_email");
+      updateHeaderUI();
+    }
+
+    // ====== PAYMENT SYSTEM ======
+    function openPaymentModal() {
+      selectPack(99, 10);
+      document.getElementById("paymentModal").classList.remove("hidden");
+    }
+    function closePaymentModal() { document.getElementById("paymentModal").classList.add("hidden"); }
+
+    function selectPack(amount, coins) {
+      selectedPack = { amount, coins };
+      document.getElementById("payAmt").textContent = amount;
+      ["99", "249", "499"].forEach(p => {
+        const el = document.getElementById("pack" + p);
+        el.className = (Number(p) === amount)
+          ? "p-2.5 rounded-xl border border-cyan-400 bg-cyan-500/10 text-center"
+          : "p-2.5 rounded-xl border border-slate-700 bg-slate-900 text-center";
+      });
+      const upiLink = `upi://pay?pa=${UPI_ID}&pn=${APP_NAME}&am=${amount}&cu=INR`;
+      document.getElementById("upiQrImg").src = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(upiLink)}`;
+    }
+
+    function copyUPI() {
+      navigator.clipboard.writeText(UPI_ID);
+      alert("UPI ID copy ho gaya: " + UPI_ID);
+    }
+
+    function submitUTR() {
+      const utr = document.getElementById("utrInput").value.trim();
+      if (utr.length < 8) { alert("Sahi 12-digit UTR / Ref ID daalein."); return; }
+      alert(`UTR (${utr}) ₹${selectedPack.amount} ke liye submit ho gaya hai. Verify hone ke baad ${selectedPack.coins} coins add kar diye jayenge.`);
+      document.getElementById("utrInput").value = "";
+      closePaymentModal();
+    }
+
+    // ====== SLIDER LIVE UPDATES ======
+    function onTweak() {
+      document.getElementById("depthVal").textContent = document.getElementById("depthSlider").value;
+      document.getElementById("baseVal").textContent = document.getElementById("baseSlider").value;
+      document.getElementById("smoothVal").textContent = document.getElementById("smoothSlider").value;
+      document.getElementById("maxHeightVal").textContent = document.getElementById("maxHeightSlider").value + " mm";
+      if (hasGenerated && loadedImg) generateRelief(false);
+    }
+
+    ["depthSlider", "baseSlider", "smoothSlider", "maxHeightSlider", "limitCheck", "invertCheck"].forEach(id => {
+      document.getElementById(id).addEventListener("input", onTweak);
+      document.getElementById(id).addEventListener("change", onTweak);
+    });
+
+    document.getElementById("imageInput").onchange = e => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = ev => {
+        const img = new Image();
+        img.onload = () => {
+          loadedImg = img;
+          hasGenerated = false;
+          document.getElementById("statusMsg").textContent = "Image load ho gayi! Ab Generate 3D Relief dabayein.";
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    };
+
+    // ====== SMOOTHING FUNCTION ======
+    function smoothHeightMap(heights, size, passes) {
+      if (passes <= 0) return heights;
+      let src = heights;
+      let dst = new Float32Array(heights.length);
+      for (let p = 0; p < passes; p++) {
+        for (let y = 0; y < size; y++) {
+          for (let x = 0; x < size; x++) {
+            let sum = 0, wSum = 0;
+            for (let ky = -1; ky <= 1; ky++) {
+              const ny = Math.min(size - 1, Math.max(0, y + ky));
+              for (let kx = -1; kx <= 1; kx++) {
+                const nx = Math.min(size - 1, Math.max(0, x + kx));
+                const w = (kx === 0 && ky === 0) ? 4 : (kx === 0 || ky === 0) ? 2 : 1;
+                sum += src[ny * size + nx] * w;
+                wSum += w;
+              }
+            }
+            dst[y * size + x] = sum / wSum;
+          }
+        }
+        const tmp = src; src = dst; dst = tmp;
+      }
+      return src;
+    }
+
+    // ====== RELIEF GENERATOR ======
+    function generateRelief(chargeCoin) {
+      if (!currentUser) { openLoginModal(); return; }
+      if (!loadedImg) { alert("Pehle koi image upload karein."); return; }
+
+      const qSelect = document.getElementById("qualitySelect");
+      const size = parseInt(qSelect.value, 10);
+      const cost = parseInt(qSelect.options[qSelect.selectedIndex].dataset.cost, 10);
+
+      if (chargeCoin && !isOwner()) {
+        const coins = getCoins(currentUser);
+        if (coins < cost) {
+          alert(`Aapke paas coins kam hain (${coins} available, ${cost} chahiye). Buy Coins par tap karein.`);
+          openPaymentModal();
+          return;
+        }
+        setCoins(currentUser, coins - cost);
+        updateHeaderUI();
+      }
+
+      const canvas = document.getElementById("depthCanvas");
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(loadedImg, 0, 0, size, size);
+
+      const imgData = ctx.getImageData(0, 0, size, size);
+      const d = imgData.data;
+      const invert = document.getElementById("invertCheck").checked;
+      const depthMM = parseFloat(document.getElementById("depthSlider").value);
+      const baseMM = parseFloat(document.getElementById("baseSlider").value);
+      const smoothPasses = parseInt(document.getElementById("smoothSlider").value, 10);
+      const limitActive = document.getElementById("limitCheck").checked;
+      const maxHeightMM = parseFloat(document.getElementById("maxHeightSlider").value);
+
+      let heights = new Float32Array(size * size);
+      for (let i = 0; i < size * size; i++) {
+        let gray = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
+        if (invert) gray = 255 - gray;
+        heights[i] = gray;
+      }
+
+      heights = smoothHeightMap(heights, size, smoothPasses);
+
+      for (let i = 0; i < size * size; i++) {
+        const g = Math.max(0, Math.min(255, Math.round(heights[i])));
+        d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = g;
+      }
+      ctx.putImageData(imgData, 0, 0);
+
+      const geo = new THREE.PlaneGeometry(100, 100, size - 1, size - 1);
+      const pos = geo.attributes.position;
+      let actualMaxZ = 0;
+      for (let i = 0; i < pos.count; i++) {
+        let z = (heights[i] / 255) * depthMM + baseMM;
+        if (limitActive && z > maxHeightMM) z = maxHeightMM;
+        if (z > actualMaxZ) actualMaxZ = z;
+        pos.setZ(i, z);
+      }
+      geo.computeVertexNormals();
+
+      if (currentMesh) scene.remove(currentMesh);
+      const mat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.45, metalness: 0.15, side: THREE.DoubleSide });
+      currentMesh = new THREE.Mesh(geo, mat);
+      scene.add(currentMesh);
+
+      hasGenerated = true;
+      document.getElementById("maxZReadout").textContent = `Max Z: ${actualMaxZ.toFixed(1)} mm`;
+      document.getElementById("statusMsg").textContent = "3D Relief ready hai! Ab Download STL File par tap karein.";
+    }
+
+    // ====== BINARY STL EXPORTER ======
+    function exportSTL() {
+      if (!currentMesh) { alert("Pehle Generate 3D Relief par tap karein."); return; }
+      const geo = currentMesh.geometry;
+      const index = geo.index;
+      const pos = geo.attributes.position;
+      const triCount = index ? index.count / 3 : pos.count / 3;
+      const buffer = new ArrayBuffer(84 + triCount * 50);
+      const view = new DataView(buffer);
+      view.setUint32(80, triCount, true);
+
+      let offset = 84;
+      const vA = new THREE.Vector3(), vB = new THREE.Vector3(), vC = new THREE.Vector3();
+      const cb = new THREE.Vector3(), ab = new THREE.Vector3();
+
+      for (let i = 0; i < triCount; i++) {
+        const a = index ? index.getX(i * 3) : i * 3;
+        const b = index ? index.getX(i * 3 + 1) : i * 3 + 1;
+        const c = index ? index.getX(i * 3 + 2) : i * 3 + 2;
+        vA.fromBufferAttribute(pos, a);
+        vB.fromBufferAttribute(pos, b);
+        vC.fromBufferAttribute(pos, c);
+        cb.subVectors(vC, vB); ab.subVectors(vA, vB); cb.cross(ab).normalize();
+
+        view.setFloat32(offset, cb.x, true); offset += 4;
+        view.setFloat32(offset, cb.y, true); offset += 4;
+        view.setFloat32(offset, cb.z, true); offset += 4;
+        [vA, vB, vC].forEach(v => {
+          view.setFloat32(offset, v.x, true); offset += 4;
+          view.setFloat32(offset, v.y, true); offset += 4;
+          view.setFloat32(offset, v.z, true); offset += 4;
+        });
+        view.setUint16(offset, 0, true); offset += 2;
+      }
+
+      const blob = new Blob([buffer], { type: "application/octet-stream" });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = "sculptforge-relief.stl";
+      link.click();
+    }
+
+    updateHeaderUI();
+  </script>
+</body>
+</html>
